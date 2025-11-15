@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from "react";
 import { signOut } from "firebase/auth";
 import { auth, db } from "../firebase";
@@ -141,7 +140,7 @@ const Dashboard = () => {
                 <p className="conversation-title">{conv.title}</p>
                 <p className="conversation-date">{conv.createdAt}</p>
                 <p className="conversation-accuracy">
-                  Accuracy: <strong>{conv.accuracy}%</strong>
+                  Fluency: <strong>{conv.accuracy}%</strong>
                 </p>
               </div>
             ))

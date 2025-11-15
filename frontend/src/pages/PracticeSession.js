@@ -1,20 +1,29 @@
-
-
-
 import React, { useState, useEffect, useRef } from "react";
 import "../styles/PracticeSession.css";
 import { useLocation, useNavigate } from "react-router-dom";
 
-
-
 const PracticeSession = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { from, to } = location.state || {}; // from = user's known language, to = language to learn
+  const { from, to } = location.state || {}; // from = feedback language, to = practice language
+
+  const greetings = {
+    English: "Hello!",
+    French: "Bonjour!",
+    Spanish: "¡Hola!",
+    German: "Hallo!",
+    Italian: "Ciao!",
+    Portuguese: "Olá!",
+    Dutch: "Hallo!",
+  };
 
   const [messages, setMessages] = useState([
-    { sender: "assistant", text: `Hello 👋! I’m your assistant.` },
+    {
+      sender: "assistant",
+      text: `${greetings[to?.name] || "Hello!"}.`,
+    },
   ]);
+
   const [userInput, setUserInput] = useState("");
   const [listening, setListening] = useState(false);
   const [thinking, setThinking] = useState(false);
@@ -27,17 +36,17 @@ const PracticeSession = () => {
       lastMessageRef.current.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  // Speech recognition
+  // Speech recognition (STT → practice language)
   useEffect(() => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const SpeechRecognition =
+      window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       console.warn("Speech Recognition API not supported in this browser");
       return;
     }
 
-    
     const recognition = new SpeechRecognition();
-    recognition.lang = from?.stt || "en-US";
+    recognition.lang = to?.stt || "en-US"; // practice language for recognition
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
 
@@ -46,7 +55,7 @@ const PracticeSession = () => {
     recognition.onresult = (event) => {
       const transcript = event.results[0][0].transcript;
       handleSend(transcript);
-      setUserInput(transcript);
+      //setUserInput(transcript);
     };
 
     recognition.onerror = (event) => {
@@ -57,7 +66,7 @@ const PracticeSession = () => {
     recognition.onend = () => setListening(false);
 
     recognitionRef.current = recognition;
-  }, [from]);
+  }, [to]);
 
   // Text-to-speech
   const speakMessage = (text, lang = "en-US") => {
@@ -68,12 +77,13 @@ const PracticeSession = () => {
   };
 
   const calculateAccuracy = () => {
-  if (messages.length === 0) return 0;
-  const feedbackCount = messages.filter(msg => msg.sender === "feedback").length;
-  const totalCount = messages.length;
-  return Math.round(((totalCount - feedbackCount) / totalCount) * 100);
-};
-
+    if (messages.length === 0) return 0;
+    const feedbackCount = messages.filter(
+      (msg) => msg.sender === "feedback"
+    ).length;
+    const totalCount = messages.length;
+    return Math.round(((totalCount - feedbackCount) / totalCount) * 100);
+  };
 
   // Handle sending messages
   const handleSend = async (msg) => {
@@ -85,7 +95,7 @@ const PracticeSession = () => {
     setThinking(true);
 
     try {
-      // AI response
+      // AI response (Practice language)
       const chatRes = await fetch("http://localhost:5000/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -94,29 +104,35 @@ const PracticeSession = () => {
       const chatData = await chatRes.json();
       const aiMsg = { sender: "assistant", text: chatData.reply };
       setMessages((prev) => [...prev, aiMsg]);
-      speakMessage(chatData.reply, to?.tts);
+      speakMessage(chatData.reply, to?.tts); // speak in practice language
 
-      // Feedback response
       const feedbackRes = await fetch("http://localhost:5000/feedback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userSentence: msg,
-          fromLang: from?.name || "English",
+          aiSentence: aiMsg.text, // ✅ include the AI's question for context
+          fromLang: from?.name || "English", // feedback language
+          toLang: to?.name || "English", // practice language
         }),
       });
       const feedbackData = await feedbackRes.json();
       const feedbackMsg = {
         sender: "feedback",
-        text: `📝 Feedback (${from?.name || "English"}): ${feedbackData.feedback}`,
+        text: `📝 Feedback (${from?.name || "English"}): ${
+          feedbackData.feedback
+        }`,
       };
       setMessages((prev) => [...prev, feedbackMsg]);
-      speakMessage(feedbackData.feedback, from?.tts);
+      speakMessage(feedbackData.feedback, from?.tts); // speak in feedback language
     } catch (err) {
       console.error(err);
       setMessages((prev) => [
         ...prev,
-        { sender: "assistant", text: "⚠️ Error contacting AI/Feedback server." },
+        {
+          sender: "assistant",
+          text: "⚠️ Error contacting AI/Feedback server.",
+        },
       ]);
     } finally {
       setThinking(false);
@@ -126,15 +142,35 @@ const PracticeSession = () => {
   const handleMic = () => {
     if (!recognitionRef.current) return;
     try {
-      listening ? recognitionRef.current.stop() : recognitionRef.current.start();
+      listening
+        ? recognitionRef.current.stop()
+        : recognitionRef.current.start();
     } catch (err) {
       console.error(err);
     }
   };
 
-  // 🚪 Navigate to Feedback Page
+  // const handleMic = () => {
+  //   if (!recognitionRef.current) return;
+  //   try {
+  //     if (listening) {
+  //       recognitionRef.current.stop();
+  //       setListening(false);
+  //     } else {
+  //       recognitionRef.current.start();
+  //       setListening(true);
+  //     }
+  //   } catch (err) {
+  //     console.error(err);
+  //   }
+  // };
+
   const handleEndSession = () => {
-    navigate("/feedback", { state: { messages } });
+    const accuracy = calculateAccuracy();
+    const feedbackMsgs = messages.filter((msg) => msg.sender === "feedback");
+    navigate("/feedback", {
+      state: { messages: feedbackMsgs, accuracy },
+    });
   };
 
   return (
@@ -168,7 +204,12 @@ const PracticeSession = () => {
                 {msg.sender !== "user" && !msg.text.startsWith("⚠️") && (
                   <button
                     className="speaker-btn"
-                    onClick={() => speakMessage(msg.text)}
+                    onClick={() =>
+                      speakMessage(
+                        msg.text,
+                        msg.sender === "feedback" ? from?.tts : to?.tts
+                      )
+                    }
                   >
                     🔊
                   </button>
@@ -204,23 +245,13 @@ const PracticeSession = () => {
             {listening ? "🛑 Stop" : "🎤 Speak"}
           </button>
         </div>
-
-        {/* 🚪 End Session Button */}
-        
       </div>
-     <button
-  className="end-btn"
-  onClick={() => {
-    const accuracy = calculateAccuracy();
-    const feedbackMsgs = messages.filter(msg => msg.sender === "feedback");
-    navigate("/feedback", { state: { messages: feedbackMsgs, accuracy } });
-  }}
->
-  🏁 End Session
-</button>
+
+      <button className="end-btn" onClick={handleEndSession}>
+        🏁 End Session
+      </button>
     </div>
   );
 };
 
 export default PracticeSession;
-
